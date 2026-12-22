@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<title>WILD CRAFT</title>
+<style>
+body{margin:0;overflow:hidden;font-family:Arial}
+#ui{position:fixed;top:10px;left:10px;color:white;background:#0009;padding:15px;font-size:18px}
+#cross{position:fixed;top:50%;left:50%;color:white;font-size:25px}
+#start{position:fixed;inset:0;background:#000c;color:white;display:grid;place-items:center;text-align:center;z-index:5}
+button{font-size:25px;padding:15px;background:#459b32;color:white}
+#bar{position:fixed;bottom:15px;left:50%;transform:translateX(-50%);color:white;background:#222b;padding:15px}
+</style>
+</head>
+<body>
+<div id="start">
+<div>
+<h1 style="font-size:50px">WILD CRAFT</h1>
+<h3>1인칭 야생 생존 게임</h3>
+<p>WASD 이동 / SPACE 점프</p>
+<p>좌클릭 채굴 / 우클릭 설치</p>
+<button id="play">게임 시작</button>
+</div>
+</div>
+<div id="ui">
+❤️ 체력: <span id="hp">100</span><br>
+🍖 배고픔: <span id="food">100</span><br>
+🌳 나무: <span id="wood">0</span><br>
+🪨 돌: <span id="stone">0</span>
+</div>
+<div id="cross">+</div>
+<div id="bar">1 흙　2 나무　3 돌</div>
+
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","controls":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/controls/PointerLockControls.js"}}
+</script>
+<script type="module">
+import * as THREE from 'three';
+import {PointerLockControls} from 'controls';
+
+const scene=new THREE.Scene();
+scene.background=new THREE.Color(0x87ceeb);
+scene.fog=new THREE.Fog(0x87ceeb,20,65);
+
+const camera=new THREE.PerspectiveCamera(75,innerWidth/innerHeight,.1,500);
+camera.position.set(0,5,8);
+
+const renderer=new THREE.WebGLRenderer({antialias:false});
+renderer.setSize(innerWidth,innerHeight);
+document.body.appendChild(renderer.domElement);
+
+scene.add(new THREE.HemisphereLight(0xffffff,0x557744,2));
+const sun=new THREE.DirectionalLight(0xffffff,2);
+sun.position.set(10,30,10);
+scene.add(sun);
+
+const controls=new PointerLockControls(camera,document.body);
+const blocks=[];
+const box=new THREE.BoxGeometry(1,1,1);
+const mats={
+grass:new THREE.MeshLambertMaterial({color:0x50a832}),
+dirt:new THREE.MeshLambertMaterial({color:0x80512b}),
+stone:new THREE.MeshLambertMaterial({color:0x888888}),
+wood:new THREE.MeshLambertMaterial({color:0x86502b}),
+leaves:new THREE.MeshLambertMaterial({color:0x237b25})
+};
+
+function block(x,y,z,type){
+ const b=new THREE.Mesh(box,mats[type]);
+ b.position.set(x,y,z);
+ b.userData.type=type;
+ scene.add(b);
+ blocks.push(b);
+ return b;
+}
+
+function terrain(x,z){
+ return Math.floor(1+Math.sin(x*.2)+Math.cos(z*.2));
+}
+
+for(let x=-18;x<=18;x++){
+ for(let z=-18;z<=18;z++){
+  let h=terrain(x,z);
+  for(let y=-3;y<=h;y++){
+   block(x,y,z,y===h?'grass':y>h-3?'dirt':'stone');
+  }
+ }
+}
+
+for(let i=0;i<40;i++){
+ let x=Math.floor(Math.random()*28-14);
+ let z=Math.floor(Math.random()*28-14);
+ let h=terrain(x,z);
+ for(let y=1;y<=3;y++)block(x,h+y,z,'wood');
+ for(let dx=-2;dx<=2;dx++)
+ for(let dz=-2;dz<=2;dz++)
+ for(let dy=2;dy<=4;dy++){
+  if(Math.abs(dx)+Math.abs(dz)<4)
+  block(x+dx,h+dy,z+dz,'leaves');
+ }
+}
+
+let wood=0,stone=0,hp=100,food=100;
+let selected='dirt';
+const keys={};
+
+document.getElementById('play').onclick=()=>controls.lock();
+controls.addEventListener('lock',()=>{
+ document.getElementById('start').style.display='none';
+});
+controls.addEventListener('unlock',()=>{
+ document.getElementById('start').style.display='grid';
+});
+
+document.addEventListener('keydown',e=>{
+ keys[e.code]=true;
+ if(e.code==='Digit1')selected='dirt';
+ if(e.code==='Digit2')selected='wood';
+ if(e.code==='Digit3')selected='stone';
+});
+document.addEventListener('keyup',e=>keys[e.code]=false);
+
+const ray=new THREE.Raycaster();
+ray.far=6;
+
+function hitBlock(){
+ ray.setFromCamera(new THREE.Vector2(0,0),camera);
+ return ray.intersectObjects(blocks)[0];
+}
+
+document.addEventListener('contextmenu',e=>e.preventDefault());
+document.addEventListener('mousedown',e=>{
+ if(!controls.isLocked)return;
+ const hit=hitBlock();
+ if(!hit)return;
+
+ if(e.button===0){
+  let b=hit.object;
+  if(b.userData.type==='wood')wood++;
+  if(b.userData.type==='stone')stone++;
+  scene.remove(b);
+  blocks.splice(blocks.indexOf(b),1);
+ }
+
+ if(e.button===2){
+  if(selected==='wood'&&wood<=0)return;
+  if(selected==='stone'&&stone<=0)return;
+  let p=hit.object.position.clone().add(hit.face.normal);
+  if(p.distanceTo(camera.position)<1.5)return;
+  block(Math.round(p.x),Math.round(p.y),Math.round(p.z),selected);
+  if(selected==='wood')wood--;
+  if(selected==='stone')stone--;
+ }
+ update();
+});
+
+function update(){
+ document.getElementById('hp').textContent=hp;
+ document.getElementById('food').textContent=Math.floor(food);
+ document.getElementById('wood').textContent=wood;
+ document.getElementById('stone').textContent=stone;
+}
+
+let vy=0,ground=false,last=performance.now(),timer=0;
+
+function animate(now){
+ requestAnimationFrame(animate);
+ let dt=Math.min((now-last)/1000,.05);
+ last=now;
+
+ if(controls.isLocked){
+  let speed=5*dt;
+  if(keys.KeyW)controls.moveForward(speed);
+  if(keys.KeyS)controls.moveForward(-speed);
+  if(keys.KeyA)controls.moveRight(-speed);
+  if(keys.KeyD)controls.moveRight(speed);
+
+  if(keys.Space&&ground){
+   vy=7;
+   ground=false;
+  }
+
+  vy-=18*dt;
+  camera.position.y+=vy*dt;
+
+  let floor=2.7;
+  let x=Math.round(camera.position.x);
+  let z=Math.round(camera.position.z);
+  for(let b of blocks){
+   if(Math.abs(b.position.x-x)<1&&
+      Math.abs(b.position.z-z)<1&&
+      b.position.y<camera.position.y-1.5&&
+      b.position.y>floor-2)floor=Math.max(floor,b.position.y+2.2);
+  }
+
+  if(camera.position.y<floor){
+   camera.position.y=floor;
+   vy=0;
+   ground=true;
+  }
+
+  timer+=dt;
+  if(timer>15){
+   food=Math.max(0,food-1);
+   if(food===0)hp=Math.max(0,hp-1);
+   timer=0;
+   update();
+  }
+
+  if(hp<=0){
+   hp=100;food=100;wood=0;stone=0;
+   camera.position.set(0,5,8);
+   update();
+  }
+ }
+
+ renderer.render(scene,camera);
+}
+animate(performance.now());
+
+addEventListener('resize',()=>{
+ camera.aspect=innerWidth/innerHeight;
+ camera.updateProjectionMatrix();
+ renderer.setSize(innerWidth,innerHeight);
+});
+</script>
+</body>
+</html>
